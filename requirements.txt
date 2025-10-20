@@ -1,0 +1,11 @@
+textract==1.6.5
+markitdown==0.1.1
+amazon-textract-textractor[pandas]
+llama-index
+pymupdf
+pymupdf4llm
+pathlib
+typing-extensions
+loguru
+pyyaml
+boto3
