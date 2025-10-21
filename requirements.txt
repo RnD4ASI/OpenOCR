@@ -1,5 +1,6 @@
-textract==1.6.5
 markitdown==0.1.1
+transformers
+Pillow
 amazon-textract-textractor[pandas]
 llama-index
 pymupdf
@@ -9,3 +10,7 @@ typing-extensions
 loguru
 pyyaml
 boto3
+paddleocr
+paddlepaddle
+docstrange
+torch

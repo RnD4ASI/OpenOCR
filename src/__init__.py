@@ -27,11 +27,11 @@ from typing import Dict, Any, Union, Optional, List
 from loguru import logger
 
 from .config import Config
-from .textract_pdf_processor import TextractPDFProcessor
 from .markitdown_pdf_processor import MarkItDownConverter
 from .amazon_textract_pdf_processor import AmazonTextractProcessor
 from .pymupdf_pdf_processor import PyMuPDFProcessor
 from .llamaindex_pdf_processor import LlamaIndexPDFProcessor
+from .ocr_processors import PaddleOCRProcessor, NanoNetProcessor, DeepSeekOCRProcessor
 from .utils import get_output_path, write_to_file, get_pdf_files, PDF_INPUT_DIR, MD_OUTPUT_DIR
 from .exceptions import OpenOCRError, PDFExtractionError, MarkdownConversionError, FileIOError
 
@@ -53,7 +53,6 @@ class OpenOCR:
         logger.info("Initializing OpenOCR module")
         
         # Initialize the PDF processors and Markdown converter
-        self.pdf_processor = TextractPDFProcessor(self.config.get_textract_options())
         self.markdown_converter = MarkItDownConverter(self.config.get_markdown_options())
         
         # Initialize Amazon Textract processor if AWS credentials are available
@@ -83,6 +82,24 @@ class OpenOCR:
         except Exception as e:
             self.llamaindex_processor = None
             logger.warning(f"Could not initialize LlamaIndex processor: {e}")
+
+    def _get_processor(self, method: str):
+        """Factory function to get the appropriate OCR processor."""
+        method = method.lower()
+        if method == "paddleocr":
+            return PaddleOCRProcessor()
+        elif method == "nanonet":
+            return NanoNetProcessor(api_key=self.config.get("nanonet", {}).get("api_key"))
+        elif method == "deepseek":
+            return DeepSeekOCRProcessor()
+        elif method in ["amazon-textract", "amazon_textract", "amazontextract"]:
+            return self.amazon_textract_processor
+        elif method in ["pymupdf", "pymu-pdf", "pymu"]:
+            return self.pymupdf_processor
+        elif method in ["llamaindex", "llama-index", "llama"]:
+            return self.llamaindex_processor
+        else:
+            return None
     
     def __enter__(self):
         """Context manager entry point.
@@ -96,206 +113,6 @@ class OpenOCR:
         """Context manager exit point."""
         logger.info("Exiting OpenOCR module")
     
-    def convert_pdf_to_markdown_with_textract(
-        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
-    ) -> str:
-        """Convert a PDF file to Markdown format using textract.
-        
-        Args:
-            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
-            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            
-        Returns:
-            Path to the output Markdown file.
-            
-        Raises:
-            PDFExtractionError: If there is an error extracting text from the PDF.
-            MarkdownConversionError: If there is an error converting text to Markdown.
-            FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
-        """
-        logger.info(f"Converting PDF to Markdown using textract: {pdf_path}")
-        
-        # Extract text from PDF
-        extracted_text = self.pdf_processor.extract_text(pdf_path)
-        
-        # Convert text to Markdown
-        markdown_text = self.markdown_converter.convert_to_markdown(extracted_text)
-        
-        # Determine output path
-        if not output_path:
-            output_path = get_output_path(pdf_path, self.config.get_output_dir())
-        
-        # Write to file
-        write_to_file(markdown_text, output_path)
-        
-        return str(output_path)
-    
-    def convert_pdf_to_markdown_with_markitdown(
-        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
-    ) -> str:
-        """Convert a PDF file to Markdown format using markitdown directly.
-        
-        This method uses textract for PDF text extraction and markitdown for conversion,
-        but does not modify or pre-process the text in between.
-        
-        Args:
-            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
-            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            
-        Returns:
-            Path to the output Markdown file.
-            
-        Raises:
-            PDFExtractionError: If there is an error extracting text from the PDF.
-            MarkdownConversionError: If there is an error converting text to Markdown.
-            FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
-        """
-        logger.info(f"Converting PDF to Markdown using markitdown: {pdf_path}")
-        
-        # Extract text from PDF
-        extracted_text = self.pdf_processor.extract_text(pdf_path)
-        
-        # Convert text to Markdown
-        markdown_text = self.markdown_converter.convert_to_markdown(extracted_text)
-        
-        # Determine output path
-        if not output_path:
-            output_path = get_output_path(pdf_path, self.config.get_output_dir())
-        
-        # Write to file
-        write_to_file(markdown_text, output_path)
-        
-        return str(output_path)
-    
-    def convert_pdf_to_markdown_with_amazon_textract(
-        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
-    ) -> str:
-        """Convert a PDF file to Markdown format using Amazon Textract.
-        
-        This method uses Amazon's Textract service for text extraction and then uses
-        MarkItDown for conversion to Markdown. It requires AWS credentials to be configured
-        and internet access.
-        
-        Args:
-            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
-            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            
-        Returns:
-            Path to the output Markdown file.
-            
-        Raises:
-            PDFExtractionError: If there is an error extracting text from the PDF.
-            MarkdownConversionError: If there is an error converting text to Markdown.
-            FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
-            ValueError: If Amazon Textract processor is not available.
-        """
-        logger.info(f"Converting PDF to Markdown using Amazon Textract: {pdf_path}")
-        
-        # Check if Amazon Textract processor is available
-        if self.amazon_textract_processor is None:
-            error_msg = "Amazon Textract processor is not available. Check AWS credentials configuration."
-            logger.error(error_msg)
-            raise ValueError(error_msg)
-        
-        # Extract text from PDF using Amazon Textract
-        extracted_text = self.amazon_textract_processor.extract_text(pdf_path)
-        
-        # Convert text to Markdown
-        markdown_text = self.markdown_converter.convert_to_markdown(extracted_text)
-        
-        # Determine output path
-        if not output_path:
-            output_path = get_output_path(pdf_path, self.config.get_output_dir())
-        
-        # Write to file
-        write_to_file(markdown_text, output_path)
-        
-        return str(output_path)
-        
-    def convert_pdf_to_markdown_with_pymupdf(
-        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
-    ) -> str:
-        """Convert a PDF file to Markdown format using PyMuPDF.
-        
-        This method uses PyMuPDF (through pymupdf4llm) for both text extraction and conversion
-        to Markdown in a single step. It provides superior formatting by preserving document
-        structure better than plain text extraction methods.
-        
-        Args:
-            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
-            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            
-        Returns:
-            Path to the output Markdown file.
-            
-        Raises:
-            PDFExtractionError: If there is an error extracting text from the PDF.
-            MarkdownConversionError: If there is an error converting text to Markdown.
-            FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
-            ValueError: If PyMuPDF processor is not available.
-        """
-        logger.info(f"Converting PDF to Markdown using PyMuPDF: {pdf_path}")
-        
-        # Check if PyMuPDF processor is available
-        if self.pymupdf_processor is None:
-            error_msg = "PyMuPDF processor is not available. Ensure pymupdf and pymupdf4llm are installed."
-            logger.error(error_msg)
-            raise ValueError(error_msg)
-        
-        # Extract text in markdown format directly from PDF using PyMuPDF
-        markdown_text = self.pymupdf_processor.extract_text(pdf_path)
-        
-        # Determine output path
-        if not output_path:
-            output_path = get_output_path(pdf_path, self.config.get_output_dir())
-        
-        # Write to file
-        write_to_file(markdown_text, output_path)
-        
-        return str(output_path)
-        
-    def convert_pdf_to_markdown_with_llamaindex(
-        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
-    ) -> str:
-        """Convert a PDF file to Markdown format using LlamaIndex.
-        
-        This method uses LlamaIndex's document loading capabilities via pymupdf4llm
-        to extract and convert PDF to Markdown with advanced document understanding.
-        It provides superior structure preservation and semantic awareness.
-        
-        Args:
-            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
-            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            
-        Returns:
-            Path to the output Markdown file.
-            
-        Raises:
-            PDFExtractionError: If there is an error extracting text from the PDF.
-            MarkdownConversionError: If there is an error converting text to Markdown.
-            FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
-            ValueError: If LlamaIndex processor is not available.
-        """
-        logger.info(f"Converting PDF to Markdown using LlamaIndex: {pdf_path}")
-        
-        # Check if LlamaIndex processor is available
-        if self.llamaindex_processor is None:
-            error_msg = "LlamaIndex processor is not available. Ensure llama-index and pymupdf4llm are installed."
-            logger.error(error_msg)
-            raise ValueError(error_msg)
-        
-        # Extract text in markdown format using LlamaIndex
-        markdown_text = self.llamaindex_processor.extract_text(pdf_path)
-        
-        # Determine output path
-        if not output_path:
-            output_path = get_output_path(pdf_path, self.config.get_output_dir())
-        
-        # Write to file
-        write_to_file(markdown_text, output_path)
-        
-        return str(output_path)
-    
     def convert_pdf_to_markdown(
         self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None, method: str = "textract"
     ) -> str:
@@ -304,8 +121,8 @@ class OpenOCR:
         Args:
             pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
             output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            method: Conversion method to use. Options: "textract", "markitdown", 
-                   "amazon-textract", "pymupdf", or "llamaindex".
+            method: Conversion method to use. Options: "textract", "markitdown",
+                   "amazon-textract", "pymupdf", "llamaindex", "paddleocr", "nanonet", "deepseek".
             
         Returns:
             Path to the output Markdown file.
@@ -316,21 +133,30 @@ class OpenOCR:
             MarkdownConversionError: If there is an error converting text to Markdown.
             FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
         """
-        method = method.lower()
+        logger.info(f"Converting PDF to Markdown using {method}: {pdf_path}")
+
+        processor = self._get_processor(method)
+        if processor is None:
+            valid_methods = ["textract", "markitdown", "amazon-textract", "pymupdf", "llamaindex", "paddleocr", "nanonet", "deepseek"]
+            raise ValueError(f"Invalid method: {method}. Options: {', '.join([f'"{m}"' for m in valid_methods])}.")
+
+        # Extract text from PDF
+        extracted_text = processor.extract_text(pdf_path)
         
-        if method == "textract":
-            return self.convert_pdf_to_markdown_with_textract(pdf_path, output_path)
-        elif method == "markitdown":
-            return self.convert_pdf_to_markdown_with_markitdown(pdf_path, output_path)
-        elif method in ["amazon-textract", "amazon_textract", "amazontextract"]:
-            return self.convert_pdf_to_markdown_with_amazon_textract(pdf_path, output_path)
-        elif method in ["pymupdf", "pymu-pdf", "pymu"]:
-            return self.convert_pdf_to_markdown_with_pymupdf(pdf_path, output_path)
-        elif method in ["llamaindex", "llama-index", "llama"]:
-            return self.convert_pdf_to_markdown_with_llamaindex(pdf_path, output_path)
+        # For methods that don't directly produce markdown, convert the extracted text.
+        if method not in ["pymupdf", "llamaindex", "nanonet"]:
+             markdown_text = self.markdown_converter.convert_to_markdown(extracted_text)
         else:
-            valid_methods = ["textract", "markitdown", "amazon-textract", "pymupdf", "llamaindex"]
-            raise ValueError(f"Invalid method: {method}. Options: {', '.join([f"'{m}'" for m in valid_methods])}.")
+            markdown_text = extracted_text
+
+        # Determine output path
+        if not output_path:
+            output_path = get_output_path(pdf_path, self.config.get_output_dir())
+        
+        # Write to file
+        write_to_file(markdown_text, output_path)
+        
+        return str(output_path)
     
     def batch_convert(
         self, pdf_dir: Optional[Union[str, Path]] = None, output_dir: Optional[Union[str, Path]] = None, method: str = "textract"

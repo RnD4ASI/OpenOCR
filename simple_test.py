@@ -33,21 +33,23 @@ def main():
         # Set output path explicitly in the md directory
         output_path = MD_OUTPUT_DIR / "F2023L01599.md"
         
-        # Process with the markitdown method
-        print(f"Converting PDF to Markdown with markitdown method...")
-        print(f"Output will be saved to: {output_path}")
-        
-        # Use try-except to catch and display any errors
-        try:
-            result = ocr.convert_pdf_to_markdown(
-                pdf_path=pdf_file,
-                output_path=output_path,
-                method="markitdown"
-            )
-            print(f"Success! Output saved to: {result}")
-        except Exception as e:
-            print(f"Error during conversion: {e}")
-            traceback.print_exc()
+        # Process with the new OCR methods
+        for method in ["paddleocr", "nanonet", "deepseek"]:
+            print(f"Converting PDF to Markdown with {method} method...")
+            output_path = MD_OUTPUT_DIR / f"F2023L01599_{method}.md"
+            print(f"Output will be saved to: {output_path}")
+
+            # Use try-except to catch and display any errors
+            try:
+                result = ocr.convert_pdf_to_markdown(
+                    pdf_path=pdf_file,
+                    output_path=output_path,
+                    method=method
+                )
+                print(f"Success! Output saved to: {result}")
+            except Exception as e:
+                print(f"Error during conversion with {method}: {e}")
+                traceback.print_exc()
         
         # List contents of the md directory
         print("\nContents of md directory:")

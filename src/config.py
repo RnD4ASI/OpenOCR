@@ -30,6 +30,16 @@ class Config:
             "bullets": "-",  # Bullet style
             "code_block_style": "fenced",  # ```code``` style
             "preserve_tables": True  # Preserve tables when found
+        },
+        "paddleocr": {
+            "model_path": "models/paddleocr"
+        },
+        "nanonet": {
+            "model_path": None,
+            "api_key": os.environ.get("NANO_API_KEY")
+        },
+        "deepseek": {
+            "model_path": "models/deepseek-ocr"
         }
     }
     
