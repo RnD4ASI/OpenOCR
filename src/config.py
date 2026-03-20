@@ -30,6 +30,30 @@ class Config:
             "bullets": "-",  # Bullet style
             "code_block_style": "fenced",  # ```code``` style
             "preserve_tables": True  # Preserve tables when found
+        },
+        "deepseekocr": {
+            "model_path": None,  # None = use default local model path
+            "dpi": 400,
+            "base_size": 1024,
+            "image_size": 768,
+            "prompt": "<image>\n<|grounding|>Convert the document to markdown."
+        },
+        "lightonocr": {
+            "model_path": None,
+            "dpi": 400,
+            "max_new_tokens": 4096
+        },
+        "glmocr": {
+            "model_path": None,
+            "dpi": 400,
+            "max_new_tokens": 8192,
+            "prompt": "Text Recognition:"
+        },
+        "paddleocr": {
+            "model_path": None,
+            "dpi": 400,
+            "max_new_tokens": 4096,
+            "prompt": "OCR:"
         }
     }
     
@@ -135,9 +159,41 @@ class Config:
     
     def get_input_dir(self) -> str:
         """Get the input directory.
-        
+
         Returns:
             The input directory path (always PDF_INPUT_DIR).
         """
         # Always return PDF_INPUT_DIR regardless of config settings
         return str(PDF_INPUT_DIR)
+
+    def get_deepseekocr_options(self) -> Dict[str, Any]:
+        """Get the DeepSeek-OCR-2 options.
+
+        Returns:
+            The DeepSeek-OCR-2 options as a dictionary.
+        """
+        return self.config.get("deepseekocr", {})
+
+    def get_lightonocr_options(self) -> Dict[str, Any]:
+        """Get the LightOnOCR-2-1B options.
+
+        Returns:
+            The LightOnOCR options as a dictionary.
+        """
+        return self.config.get("lightonocr", {})
+
+    def get_glmocr_options(self) -> Dict[str, Any]:
+        """Get the GLM-OCR options.
+
+        Returns:
+            The GLM-OCR options as a dictionary.
+        """
+        return self.config.get("glmocr", {})
+
+    def get_paddleocr_options(self) -> Dict[str, Any]:
+        """Get the PaddleOCR-VL-1.5 options.
+
+        Returns:
+            The PaddleOCR-VL options as a dictionary.
+        """
+        return self.config.get("paddleocr", {})

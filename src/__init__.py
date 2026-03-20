@@ -32,6 +32,10 @@ from .markitdown_pdf_processor import MarkItDownConverter
 from .amazon_textract_pdf_processor import AmazonTextractProcessor
 from .pymupdf_pdf_processor import PyMuPDFProcessor
 from .llamaindex_pdf_processor import LlamaIndexPDFProcessor
+from .deepseekocr_pdf_processor import DeepSeekOCR2Processor
+from .lightonocr_pdf_processor import LightOnOCRProcessor
+from .glmocr_pdf_processor import GLMOCRProcessor
+from .paddleocr_pdf_processor import PaddleOCRVLProcessor
 from .utils import get_output_path, write_to_file, get_pdf_files, PDF_INPUT_DIR, MD_OUTPUT_DIR
 from .exceptions import OpenOCRError, PDFExtractionError, MarkdownConversionError, FileIOError
 
@@ -83,7 +87,43 @@ class OpenOCR:
         except Exception as e:
             self.llamaindex_processor = None
             logger.warning(f"Could not initialize LlamaIndex processor: {e}")
-    
+
+        # Initialize DeepSeek-OCR-2 processor
+        deepseekocr_options = self.config.get('deepseekocr', {})
+        self.deepseekocr_processor = None
+        try:
+            self.deepseekocr_processor = DeepSeekOCR2Processor(deepseekocr_options)
+            logger.info("DeepSeek-OCR-2 processor initialized successfully")
+        except Exception as e:
+            logger.warning(f"Could not initialize DeepSeek-OCR-2 processor: {e}")
+
+        # Initialize LightOnOCR-2-1B processor
+        lightonocr_options = self.config.get('lightonocr', {})
+        self.lightonocr_processor = None
+        try:
+            self.lightonocr_processor = LightOnOCRProcessor(lightonocr_options)
+            logger.info("LightOnOCR-2-1B processor initialized successfully")
+        except Exception as e:
+            logger.warning(f"Could not initialize LightOnOCR-2-1B processor: {e}")
+
+        # Initialize GLM-OCR processor
+        glmocr_options = self.config.get('glmocr', {})
+        self.glmocr_processor = None
+        try:
+            self.glmocr_processor = GLMOCRProcessor(glmocr_options)
+            logger.info("GLM-OCR processor initialized successfully")
+        except Exception as e:
+            logger.warning(f"Could not initialize GLM-OCR processor: {e}")
+
+        # Initialize PaddleOCR-VL-1.5 processor
+        paddleocr_options = self.config.get('paddleocr', {})
+        self.paddleocr_processor = None
+        try:
+            self.paddleocr_processor = PaddleOCRVLProcessor(paddleocr_options)
+            logger.info("PaddleOCR-VL-1.5 processor initialized successfully")
+        except Exception as e:
+            logger.warning(f"Could not initialize PaddleOCR-VL-1.5 processor: {e}")
+
     def __enter__(self):
         """Context manager entry point.
         
@@ -295,21 +335,175 @@ class OpenOCR:
         write_to_file(markdown_text, output_path)
         
         return str(output_path)
-    
+
+    def convert_pdf_to_markdown_with_deepseekocr(
+        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
+    ) -> str:
+        """Convert a PDF file to Markdown format using DeepSeek-OCR-2.
+
+        This method uses the DeepSeek-OCR-2 vision-language model to convert
+        document pages to markdown. Requires CUDA GPU and transformers==4.46.3.
+
+        Args:
+            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
+            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
+
+        Returns:
+            Path to the output Markdown file.
+
+        Raises:
+            PDFExtractionError: If there is an error extracting text from the PDF.
+            FileIOError: If there is an error writing to the output file.
+            ValueError: If DeepSeek-OCR-2 processor is not available.
+        """
+        logger.info(f"Converting PDF to Markdown using DeepSeek-OCR-2: {pdf_path}")
+
+        if self.deepseekocr_processor is None:
+            error_msg = (
+                "DeepSeek-OCR-2 processor is not available. "
+                "Requires: CUDA GPU, transformers==4.46.3, flash-attn, einops, addict, easydict."
+            )
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        markdown_text = self.deepseekocr_processor.extract_text(pdf_path)
+
+        if not output_path:
+            output_path = get_output_path(pdf_path, self.config.get_output_dir())
+
+        write_to_file(markdown_text, output_path)
+        return str(output_path)
+
+    def convert_pdf_to_markdown_with_lightonocr(
+        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
+    ) -> str:
+        """Convert a PDF file to Markdown format using LightOnOCR-2-1B.
+
+        This method uses the LightOnOCR-2-1B vision-language model for
+        end-to-end OCR. Supports MPS, CUDA, and CPU.
+        Requires transformers>=5.0.0.
+
+        Args:
+            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
+            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
+
+        Returns:
+            Path to the output Markdown file.
+
+        Raises:
+            PDFExtractionError: If there is an error extracting text from the PDF.
+            FileIOError: If there is an error writing to the output file.
+            ValueError: If LightOnOCR processor is not available.
+        """
+        logger.info(f"Converting PDF to Markdown using LightOnOCR-2-1B: {pdf_path}")
+
+        if self.lightonocr_processor is None:
+            error_msg = (
+                "LightOnOCR-2-1B processor is not available. "
+                "Requires: transformers>=5.0.0 (from source), pypdfium2, pillow."
+            )
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        markdown_text = self.lightonocr_processor.extract_text(pdf_path)
+
+        if not output_path:
+            output_path = get_output_path(pdf_path, self.config.get_output_dir())
+
+        write_to_file(markdown_text, output_path)
+        return str(output_path)
+
+    def convert_pdf_to_markdown_with_glmocr(
+        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
+    ) -> str:
+        """Convert a PDF file to Markdown format using GLM-OCR.
+
+        This method uses the GLM-OCR vision-language model (0.9B parameters)
+        for document text recognition. Requires transformers>=5.0.0.
+
+        Args:
+            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
+            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
+
+        Returns:
+            Path to the output Markdown file.
+
+        Raises:
+            PDFExtractionError: If there is an error extracting text from the PDF.
+            FileIOError: If there is an error writing to the output file.
+            ValueError: If GLM-OCR processor is not available.
+        """
+        logger.info(f"Converting PDF to Markdown using GLM-OCR: {pdf_path}")
+
+        if self.glmocr_processor is None:
+            error_msg = (
+                "GLM-OCR processor is not available. "
+                "Requires: transformers>=5.0.0 (from source)."
+            )
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        markdown_text = self.glmocr_processor.extract_text(pdf_path)
+
+        if not output_path:
+            output_path = get_output_path(pdf_path, self.config.get_output_dir())
+
+        write_to_file(markdown_text, output_path)
+        return str(output_path)
+
+    def convert_pdf_to_markdown_with_paddleocr(
+        self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None
+    ) -> str:
+        """Convert a PDF file to Markdown format using PaddleOCR-VL-1.5.
+
+        This method uses the PaddleOCR-VL-1.5 vision-language model (0.9B
+        parameters) for document text recognition. Requires transformers>=5.0.0.
+
+        Args:
+            pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
+            output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
+
+        Returns:
+            Path to the output Markdown file.
+
+        Raises:
+            PDFExtractionError: If there is an error extracting text from the PDF.
+            FileIOError: If there is an error writing to the output file.
+            ValueError: If PaddleOCR-VL processor is not available.
+        """
+        logger.info(f"Converting PDF to Markdown using PaddleOCR-VL-1.5: {pdf_path}")
+
+        if self.paddleocr_processor is None:
+            error_msg = (
+                "PaddleOCR-VL-1.5 processor is not available. "
+                "Requires: transformers>=5.0.0 (from source)."
+            )
+            logger.error(error_msg)
+            raise ValueError(error_msg)
+
+        markdown_text = self.paddleocr_processor.extract_text(pdf_path)
+
+        if not output_path:
+            output_path = get_output_path(pdf_path, self.config.get_output_dir())
+
+        write_to_file(markdown_text, output_path)
+        return str(output_path)
+
     def convert_pdf_to_markdown(
         self, pdf_path: Union[str, Path], output_path: Optional[Union[str, Path]] = None, method: str = "textract"
     ) -> str:
         """Convert a PDF file to Markdown format.
-        
+
         Args:
             pdf_path: Path to the PDF file. Must be in the PDF_INPUT_DIR directory.
             output_path: Path to save the output Markdown file. If None, save to the MD_OUTPUT_DIR directory.
-            method: Conversion method to use. Options: "textract", "markitdown", 
-                   "amazon-textract", "pymupdf", or "llamaindex".
-            
+            method: Conversion method to use. Options: "textract", "markitdown",
+                   "amazon-textract", "pymupdf", "llamaindex", "deepseekocr",
+                   "lightonocr", or "glmocr".
+
         Returns:
             Path to the output Markdown file.
-            
+
         Raises:
             ValueError: If an invalid method is specified.
             PDFExtractionError: If there is an error extracting text from the PDF.
@@ -317,7 +511,7 @@ class OpenOCR:
             FileIOError: If there is an error writing to the output file or if the PDF file is not in the PDF_INPUT_DIR directory.
         """
         method = method.lower()
-        
+
         if method == "textract":
             return self.convert_pdf_to_markdown_with_textract(pdf_path, output_path)
         elif method == "markitdown":
@@ -328,8 +522,20 @@ class OpenOCR:
             return self.convert_pdf_to_markdown_with_pymupdf(pdf_path, output_path)
         elif method in ["llamaindex", "llama-index", "llama"]:
             return self.convert_pdf_to_markdown_with_llamaindex(pdf_path, output_path)
+        elif method in ["deepseekocr", "deepseek-ocr2", "deepseek_ocr2", "deepseek"]:
+            return self.convert_pdf_to_markdown_with_deepseekocr(pdf_path, output_path)
+        elif method in ["lightonocr", "light-on-ocr", "lighton"]:
+            return self.convert_pdf_to_markdown_with_lightonocr(pdf_path, output_path)
+        elif method in ["glmocr", "glm-ocr", "glm_ocr", "glm"]:
+            return self.convert_pdf_to_markdown_with_glmocr(pdf_path, output_path)
+        elif method in ["paddleocr", "paddle", "paddleocr-vl"]:
+            return self.convert_pdf_to_markdown_with_paddleocr(pdf_path, output_path)
         else:
-            valid_methods = ["textract", "markitdown", "amazon-textract", "pymupdf", "llamaindex"]
+            valid_methods = [
+                "textract", "markitdown", "amazon-textract", "pymupdf",
+                "llamaindex", "deepseekocr", "lightonocr", "glmocr",
+                "paddleocr",
+            ]
             raise ValueError(f"Invalid method: {method}. Options: {', '.join([f"'{m}'" for m in valid_methods])}.")
     
     def batch_convert(
