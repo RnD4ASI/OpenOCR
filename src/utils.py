@@ -16,7 +16,10 @@ MD_OUTPUT_DIR = PROJECT_ROOT / 'md'
 os.makedirs(PDF_INPUT_DIR, exist_ok=True)
 os.makedirs(MD_OUTPUT_DIR, exist_ok=True)
 
-from .exceptions import FileIOError
+try:
+    from .exceptions import FileIOError
+except ImportError:
+    from src.exceptions import FileIOError
 
 
 def is_valid_pdf(file_path: Union[str, Path]) -> bool:
